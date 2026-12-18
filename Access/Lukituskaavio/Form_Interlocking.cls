@@ -179,6 +179,18 @@ On Error GoTo ErrorHandler
 ErrorHandler:
   MsgBox "Error: " & Err.Description, vbCritical
 End Sub
+' Palauttaa tiedoston nimestä kolminumeroisen sivutunnisteen (esim. 012) tai tyhjän, jos sitä ei ole tai se on roomalainen.
+Private Function PosSivunumero(ByVal Tiedostonimi As String) As String
+  Dim Sivu As String
+
+  On Error Resume Next
+  Sivu = FromToSivu(Tiedostonimi)
+  If Err.Number = 0 Then
+    If Sivu Like "###" Then PosSivunumero = Sivu
+  End If
+  Err.Clear
+End Function
+
 Private Sub Command151_Click()
 'Luetaan eri positioiden sijaintitieto
 Dim Taul As DAO.Recordset
@@ -186,60 +198,108 @@ Dim Tied As String
 Dim FT(0) As Integer
 Dim FD(0) As Variant
 Dim i As Long, j As Long
-Dim Blokit As String
-Dim Attribuutti As String
+Dim Blokit As Variant
+Dim Attribuutti As Variant
 Dim ATTRIB As Variant
 Dim Joukko As Object  ' AcadSelectionSet - muutettu late binding (64-bit)
-Dim FileCount As Long
-Dim BlockCount As Long
+Dim PosDokumentti As Object
+Dim Tiedostot As Collection
+Dim Tiedostonimi As Variant
+Dim Tyotila As DAO.Workspace
+Dim TransaktioAuki As Boolean
+Dim VirheKuvaus As String
+Dim PalautusVirhe As String
 On Error GoTo ErrorHandler
 
 
 Blokit = DLookup("[VALUE]", "[SETTINGS]", "SETTING='POSBLOCKS'")
-Attribuutti = UCase$(DLookup("[VALUE]", "[SETTINGS]", "SETTING='POSBLOCKATT'"))
+Attribuutti = DLookup("[VALUE]", "[SETTINGS]", "SETTING='POSBLOCKATT'")
+If IsNull(Blokit) Then
+  Err.Raise vbObjectError + 2310, "Command151_Click", "Positioblokkien hakuasetukset puuttuvat."
+End If
+If IsNull(Attribuutti) Then
+  Err.Raise vbObjectError + 2310, "Command151_Click", "Positioblokkien hakuasetukset puuttuvat."
+End If
+If Len(CStr(Blokit)) = 0 Or Len(CStr(Attribuutti)) = 0 Then
+  Err.Raise vbObjectError + 2310, "Command151_Click", "Positioblokkien hakuasetukset puuttuvat."
+End If
+Attribuutti = UCase$(CStr(Attribuutti))
+If oACAD Is Nothing Then Err.Raise vbObjectError + 2311, "Command151_Click", "AutoCAD-yhteyttä ei ole alustettu."
 
 FT(0) = 2
 FD(0) = Blokit
 Tied = Dir(SavePath & "*.dwg")
-CurrentDb.Execute "DELETE * FROM POSANDPAGES"
-
-Set Taul = CurrentDb.OpenRecordset("POSANDPAGES")
-FileCount = 0
-BlockCount = 0
-
+Set Tiedostot = New Collection
 Do While Tied <> ""
-  If IsNumeric(Mid$(Tied, Len(Tied) - 5, 2)) Then
-    FileCount = FileCount + 1
-    Set oDOC = oACAD.Documents.Open(SavePath & Tied, True)
-    Set Joukko = oDOC.SelectionSets.Add("iLockAPU")
-    Joukko.Select AC_SELECTION_SET_ALL, , , FT, FD
-    For i = 0 To Joukko.Count - 1
-      If Joukko(i).HasAttributes Then
-        ATTRIB = Joukko(i).GetAttributes
-        For j = 0 To UBound(ATTRIB)
-          If UCase$(ATTRIB(j).TagString) = Attribuutti Then
-            Taul.AddNew
-            Taul.Fields("DWG") = oDOC.Name
-            Taul.Fields("BLOCK") = Joukko(i).Name
-            Taul.Fields("HANDLE") = Joukko(i).Handle
-            Taul.Fields("TEXT_4") = ATTRIB(j).TextString
-            Taul.Fields("PAGE") = Mid$(oDOC.Name, Len(oDOC.Name) - 6, 3)
-            Taul.Update
-            BlockCount = BlockCount + 1
-            Exit For
-          End If
-        Next j
-      End If
-    Next i
-    Set Joukko = Nothing
-    oDOC.Close False
-  End If
- Tied = Dir
+  If PosSivunumero(Tied) <> "" Then Tiedostot.Add Tied
+  Tied = Dir
 Loop
+If Tiedostot.Count = 0 Then Err.Raise vbObjectError + 2312, "Command151_Click", "Kansiosta ei löytynyt käsiteltäviä piirustuksia (SAVEPATH: " & SavePath & "). Tiedoston nimen tulee päättyä kolminumeroiseen sivunumeroon, esim. _012.dwg."
+
+Set Tyotila = DBEngine.Workspaces(0)
+Tyotila.BeginTrans
+TransaktioAuki = True
+CurrentDb.Execute "DELETE * FROM POSANDPAGES", dbFailOnError
+Set Taul = CurrentDb.OpenRecordset("POSANDPAGES", dbOpenDynaset)
+
+For Each Tiedostonimi In Tiedostot
+  Set PosDokumentti = oACAD.Documents.Open(SavePath & CStr(Tiedostonimi), True)
+  Set Joukko = PosDokumentti.SelectionSets.Add("iLockAPU")
+  Joukko.Select AC_SELECTION_SET_ALL, , , FT, FD
+  For i = 0 To Joukko.Count - 1
+    If Joukko(i).HasAttributes Then
+      ATTRIB = Joukko(i).GetAttributes
+      For j = 0 To UBound(ATTRIB)
+        If UCase$(ATTRIB(j).TagString) = Attribuutti Then
+          Taul.AddNew
+          Taul.Fields("DWG") = PosDokumentti.Name
+          Taul.Fields("BLOCK") = Joukko(i).Name
+          Taul.Fields("HANDLE") = Joukko(i).Handle
+          Taul.Fields("TEXT_4") = ATTRIB(j).TextString
+          Taul.Fields("PAGE") = PosSivunumero(CStr(Tiedostonimi))
+          Taul.Update
+          Exit For
+        End If
+      Next j
+    End If
+  Next i
+  Joukko.Delete
+  Set Joukko = Nothing
+  PosDokumentti.Close False
+  Set PosDokumentti = Nothing
+Next Tiedostonimi
+
+Taul.Close
+Set Taul = Nothing
+Tyotila.CommitTrans
+TransaktioAuki = False
+Set Tiedostot = Nothing
 Exit Sub
 
 ErrorHandler:
-  MsgBox "Error: " & Err.Description, vbCritical
+VirheKuvaus = Err.Description
+On Error Resume Next
+If Not Taul Is Nothing Then Taul.Close
+If Not Joukko Is Nothing Then Joukko.Delete
+If Not PosDokumentti Is Nothing Then PosDokumentti.Close False
+If TransaktioAuki Then
+  Err.Clear
+  Tyotila.Rollback
+  If Err.Number <> 0 Then PalautusVirhe = Err.Description
+End If
+Set Taul = Nothing
+Set Joukko = Nothing
+Set PosDokumentti = Nothing
+Set Tiedostot = Nothing
+On Error GoTo 0
+If PalautusVirhe <> "" Then
+  MsgBox "Tietojen luku epäonnistui: " & VirheKuvaus & vbCrLf & _
+      "Aiemman POSANDPAGES-sisällön palautus epäonnistui: " & PalautusVirhe, vbCritical
+ElseIf TransaktioAuki Then
+  MsgBox "Tietojen luku epäonnistui. POSANDPAGES-taulu palautettiin ennalleen: " & VirheKuvaus, vbCritical
+Else
+  MsgBox "Tietojen luku epäonnistui: " & VirheKuvaus, vbCritical
+End If
 End Sub
 
 Private Sub Command152_Click()
@@ -552,7 +612,11 @@ Private Sub Form_Load()
   On Error GoTo ErrorHandler
 
   oACAD.Visible = True
-  oACAD.Activate
+  ' AcadApplication-oliolla ei ole Activate-metodia; AutoCAD tuodaan esiin AppActivatella
+  On Error Resume Next
+  AppActivate oACAD.Caption
+  Err.Clear
+  On Error GoTo ErrorHandler
   If oACAD.Documents.Count = 0 Then
     Set oDOC = oACAD.Documents.Add
   Else

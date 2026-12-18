@@ -430,7 +430,14 @@ Private Sub Komento67_Click()
 Dim DB As DAO.Database
 Dim RID As Long
 Dim Taul As DAO.Recordset
-Dim sSQL As String
+Dim Tarkistus As DAO.QueryDef
+Dim Valitut As DAO.Recordset
+Dim Paivitys As DAO.QueryDef
+Dim Tyotila As DAO.Workspace
+Dim TransaktioAuki As Boolean
+Dim Tallennettu As Boolean
+Dim VirheKuvaus As String
+Dim PalautusVirhe As String
 On Error GoTo ErrorHandler
 
 
@@ -440,35 +447,96 @@ If IsNull(Me.RProcess.Value) Or IsNull(Me.RCode.Value) Then
 End If
 
 Set DB = CurrentDb
-Set Taul = DB.OpenRecordset("SELECT * FROM RECIPES WHERE Process='" & Me.RProcess.Value & "' and Code = '" & Me.RCode.Value & "'")
-If Taul.RecordCount > 0 Then
+Set Tarkistus = DB.CreateQueryDef("", _
+   "PARAMETERS [pProcess] Text (255), [pCode] Text (255); " & _
+   "SELECT ID FROM RECIPES WHERE [Process]=[pProcess] AND [Code]=[pCode];")
+Tarkistus.Parameters("pProcess").Value = Me.RProcess.Value
+Tarkistus.Parameters("pCode").Value = Me.RCode.Value
+Set Valitut = Tarkistus.OpenRecordset(dbOpenSnapshot)
+If Not Valitut.EOF Then
+ Valitut.Close
+ Set Valitut = Nothing
+ Set Tarkistus = Nothing
   MsgBox "Anna reseptille Process ja Code, jota ei ole vielä käytössä.", vbCritical, "Tee resepti"
   Exit Sub
 End If
+Valitut.Close
+Set Valitut = Nothing
+Set Tarkistus = Nothing
+
+Set Tyotila = DBEngine.Workspaces(0)
+Tyotila.BeginTrans
+TransaktioAuki = True
 'Luodaan uusi resepti RECIPES taulukkoon.
+Set Taul = DB.OpenRecordset("RECIPES", dbOpenDynaset)
 Taul.AddNew
 Taul.Fields("PROCESS") = Me.RProcess.Value
 Taul.Fields("CODE") = Me.RCode.Value
 Taul.Fields("INFO") = Me.RInfo.Value
-'Otetaan ylös luodun reseptin ID
-RID = Taul.Fields("ID")
 Taul.Update
+'Otetaan luodun reseptin tunnus vasta tallennuksen jälkeen.
+Taul.Bookmark = Taul.LastModified
+RID = Taul.Fields("ID")
+Taul.Close
+Set Taul = Nothing
+
 'Kirjoitetana reseptin ID piirille (Loops tai drives)
-Me.RecipeID = RID
 'Luodaan tiedoista rivit RECIPE_TMP taulukkoon
-sSQL = "INSERT INTO RECIPE_TMP ( RecipeID, FBlock, LoopSymb, Suffix, Description2, BlockPlace, [Note], Sivu, Sivuja )"
-sSQL = sSQL & "SELECT " & RID & " AS ID, Control.FBlock, Control.LoopSymb, Control.Suffix, Control.Description2, Control.BlockPlace, Control.Note, Control.Sivu, Control.Sivuja "
-sSQL = sSQL & "FROM Control WHERE (((Control.AreaCode)='" & Me.AreaCode & "') AND ((Control.LoopNo)='" & Me.LoopNo & "'));"
-DB.Execute sSQL
+Set Paivitys = DB.CreateQueryDef("", _
+   "PARAMETERS [pArea] Text (255), [pLoop] Text (255); " & _
+   "INSERT INTO RECIPE_TMP (RecipeID, FBlock, LoopSymb, Suffix, Description2, BlockPlace, [Note], Sivu, Sivuja) " & _
+   "SELECT " & CStr(RID) & ", Control.FBlock, Control.LoopSymb, Control.Suffix, Control.Description2, " & _
+   "Control.BlockPlace, Control.Note, Control.Sivu, Control.Sivuja FROM Control " & _
+   "WHERE Control.AreaCode=[pArea] AND Control.LoopNo=[pLoop];")
+Paivitys.Parameters("pArea").Value = Me.AreaCode.Value
+Paivitys.Parameters("pLoop").Value = Me.LoopNo.Value
+Paivitys.Execute dbFailOnError
+Set Paivitys = Nothing
+
 'Kirjoitetaan vielä Control taulukkoon, mikä resepti piirillä on käytössä
-sSQL = "UPDATE Control SET Control.RecipeID = " & RID & " "
-sSQL = sSQL & "WHERE (((Control.AreaCode)='" & Me.AreaCode & "') AND ((Control.LoopNo)='" & Me.LoopNo & "'));"
-DB.Execute sSQL
+Set Paivitys = DB.CreateQueryDef("", _
+   "PARAMETERS [pArea] Text (255), [pLoop] Text (255); " & _
+   "UPDATE Control SET Control.RecipeID = " & CStr(RID) & " " & _
+   "WHERE Control.AreaCode=[pArea] AND Control.LoopNo=[pLoop];")
+Paivitys.Parameters("pArea").Value = Me.AreaCode.Value
+Paivitys.Parameters("pLoop").Value = Me.LoopNo.Value
+Paivitys.Execute dbFailOnError
+Set Paivitys = Nothing
+Tyotila.CommitTrans
+TransaktioAuki = False
+Tallennettu = True
+
+Me.RecipeID = RID
 Me.Refresh
+Set DB = Nothing
+Set Tyotila = Nothing
 Exit Sub
 
 ErrorHandler:
-  MsgBox "Error: " & Err.Description, vbCritical
+VirheKuvaus = Err.Description
+On Error Resume Next
+If Not Valitut Is Nothing Then Valitut.Close
+If Not Taul Is Nothing Then Taul.Close
+If TransaktioAuki Then
+ Err.Clear
+ Tyotila.Rollback
+ If Err.Number <> 0 Then PalautusVirhe = Err.Description
+End If
+Set Valitut = Nothing
+Set Taul = Nothing
+Set Tarkistus = Nothing
+Set Paivitys = Nothing
+Set DB = Nothing
+Set Tyotila = Nothing
+On Error GoTo 0
+If PalautusVirhe <> "" Then
+ MsgBox "Reseptin luonti epäonnistui: " & VirheKuvaus & vbCrLf & _
+     "Muutosten peruutus epäonnistui: " & PalautusVirhe, vbCritical
+ElseIf Tallennettu Then
+ MsgBox "Resepti tallennettiin, mutta lomakkeen päivitys epäonnistui: " & VirheKuvaus, vbExclamation
+Else
+ MsgBox "Reseptin luonti epäonnistui. Muutokset peruttiin: " & VirheKuvaus, vbCritical
+End If
 End Sub
 
 

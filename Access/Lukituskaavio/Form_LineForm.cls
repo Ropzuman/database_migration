@@ -10,6 +10,7 @@ Private Sub COK_Click()
 Dim Lyhennys As Double
 Dim iPoint(2) As Double
 Dim LoppuPiste(2) As Double
+Dim Piste As Variant
 Dim Rotation As Double
 Dim BName As String
 If Me.Tyyppi.Value = 1 Then 'Nuoli
@@ -26,21 +27,23 @@ If Me.Sijainti.Value = 1 Then
   'Ei piirret‰ viivaa
 ElseIf Me.Sijainti.Value = 2 Then 'Piirret‰‰n nuoli alkuun
   With EkaViiva
-    iPoint(0) = .StartPoint(0)
-    iPoint(1) = .StartPoint(1)
+    Piste = .StartPoint
+    iPoint(0) = Piste(0)
+    iPoint(1) = Piste(1)
     Rotation = .Angle + Pi
-    LoppuPiste(0) = .StartPoint(0) + Lyhennys * Cos(Rotation - Pi)
-    LoppuPiste(1) = .StartPoint(1) + Lyhennys * Sin(Rotation - Pi)
+    LoppuPiste(0) = Piste(0) + Lyhennys * Cos(Rotation - Pi)
+    LoppuPiste(1) = Piste(1) + Lyhennys * Sin(Rotation - Pi)
     .StartPoint = LoppuPiste
   End With
   oDOC.ModelSpace.InsertBlock iPoint, BName, 1, 1, 1, Rotation
 Else 'Piirret‰‰n nuoli loppuun
   With ViimViiva
-    iPoint(0) = .EndPoint(0)
-    iPoint(1) = .EndPoint(1)
+    Piste = .EndPoint
+    iPoint(0) = Piste(0)
+    iPoint(1) = Piste(1)
     Rotation = .Angle
-    LoppuPiste(0) = .EndPoint(0) - Lyhennys * Cos(Rotation)
-    LoppuPiste(1) = .EndPoint(1) - Lyhennys * Sin(Rotation)
+    LoppuPiste(0) = Piste(0) - Lyhennys * Cos(Rotation)
+    LoppuPiste(1) = Piste(1) - Lyhennys * Sin(Rotation)
     .EndPoint = LoppuPiste
   End With
   oDOC.ModelSpace.InsertBlock iPoint, BName, 1, 1, 1, Rotation

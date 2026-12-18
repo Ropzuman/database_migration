@@ -19,25 +19,92 @@ Public Const AC_SELECTION_SET_ALL As Long = 5  ' AutoCADin acSelectionSetAll-arv
 Public Function AktivoiAccessIkkuna() As Boolean
   AktivoiAccessIkkuna = (api_SetForegroundWindow(Application.hWndAccessApp) <> 0)
 End Function
+
+Public Function FromToSivu(ByVal Tiedostonimi As Variant) As String
+  Dim Nimi As String
+  Dim Ehdokas As String
+  Dim Seuraava As String
+  Dim Pituus As Long
+  Dim i As Long
+  Dim Loytyi As Boolean
+
+  If IsNull(Tiedostonimi) Then
+    Err.Raise vbObjectError + 2201, "FromToSivu", "Piirustuksen nimi puuttuu."
+  End If
+  Nimi = CStr(Tiedostonimi)
+
+  If Len(Nimi) >= 4 Then
+    If LCase$(Right$(Nimi, 4)) = ".dwg" Then Nimi = Left$(Nimi, Len(Nimi) - 4)
+  End If
+  If InStrRev(Nimi, "\") > 0 Then Nimi = Mid$(Nimi, InStrRev(Nimi, "\") + 1)
+
+  For i = 1 To Len(Nimi) - 1
+    If Mid$(Nimi, i, 1) = "_" Then
+      For Pituus = 3 To 1 Step -1
+        If i + Pituus <= Len(Nimi) Then
+          Ehdokas = Mid$(Nimi, i + 1, Pituus)
+          Seuraava = Mid$(Nimi, i + Pituus + 1, 1)
+          If (Ehdokas Like "###" And Pituus = 3) Or _
+             (UCase$(Ehdokas) = "I" Or UCase$(Ehdokas) = "II" Or _
+              UCase$(Ehdokas) = "III" Or UCase$(Ehdokas) = "IV") Then
+            If Seuraava = "" Or Seuraava = " " Or Seuraava = "_" Then
+              If Loytyi Then
+                Err.Raise vbObjectError + 2202, "FromToSivu", "Piirustuksen nimessä on useita mahdollisia sivunumeroita: " & Nimi
+              End If
+              FromToSivu = UCase$(Ehdokas)
+              Loytyi = True
+              Exit For
+            End If
+          End If
+        End If
+      Next Pituus
+    End If
+  Next i
+
+  If Loytyi Then Exit Function
+  If Len(Nimi) >= 3 Then
+    Ehdokas = Right$(Nimi, 3)
+    If Ehdokas Like "###" Then
+      If Len(Nimi) > 3 Then
+        If Mid$(Nimi, Len(Nimi) - 3, 1) Like "#" Then
+          Err.Raise vbObjectError + 2203, "FromToSivu", "Piirustuksen nimestä ei löydy yksiselitteistä sivunumeroa: " & Nimi
+        End If
+      End If
+      FromToSivu = Ehdokas
+      Exit Function
+    End If
+  End If
+
+  Err.Raise vbObjectError + 2203, "FromToSivu", "Piirustuksen nimestä ei löydy sivunumeroa: " & Nimi
+End Function
+
 Sub KillLinks()
 Dim T As DAO.TableDef
-Dim LinkCount As Long
+Dim Linkit As Collection
+Dim Nimi As Variant
+Dim DB As DAO.Database
 
 On Error GoTo ErrorHandler
 
-LinkCount = 0
+Set DB = CurrentDb
+Set Linkit = New Collection
 
-For Each T In CurrentDb.TableDefs
+For Each T In DB.TableDefs
     If T.Connect <> "" And Left$(T.Name, 1) <> "~" Then
-        CurrentDb.Execute ("DROP TABLE " & T.Name)
-        LinkCount = LinkCount + 1
+        Linkit.Add T.Name
     End If
 Next
 
+For Each Nimi In Linkit
+    DB.Execute "DROP TABLE [" & Replace(CStr(Nimi), "]", "]]") & "]", dbFailOnError
+Next Nimi
+
+Set Linkit = Nothing
+Set DB = Nothing
 Exit Sub
 
 ErrorHandler:
-  MsgBox "Error: " & Err.Description, vbCritical
+  Err.Raise Err.Number, "KillLinks", Err.Description
 End Sub
 Public Function AvaaBlock()
 Dim DWG As String
