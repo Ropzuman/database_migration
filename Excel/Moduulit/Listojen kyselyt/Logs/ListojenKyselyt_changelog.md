@@ -1,5 +1,18 @@
 # Muutosloki – Listojen kyselyt
 
+## 2026-12-22 – 1.5.4, listatyökalujen vertailuversio
+
+- Module1 käyttää soveltuvissa pohjissa erälukua ja yksirivistä mallia. Muut pohjat käyttävät lohkokopiointia. Valinta, tietuemäärät, ajotunnus ja vaiheajat kirjataan lokiin.
+- DB2 voi käyttää uudelleen avointa DAO-yhteyttä. Module2 kohdistaa haut lähdetyökirjaan ja välittää päivitysvirheet kutsujalle.
+- Tulostusalue, rivikorkeudet, sarakeleveydet, suodatus ja sivunvaihdot tarkistetaan. Erillinen Suodatus-arkki rajaa vain omia rivejään.
+- Python-työkalut vertaavat tulosteita ja kokoavat ajokohtaisen testipaketin. Katso [asennus ja testaus](../README.md).
+
+Excel64-kontrolleissa molempien listojen tarkistus ja vertailu läpäistiin. Piiriluettelon kokonaisarvio jäi REVIEW-tilaan. Excel ulotti suodatusalueen yhteenvetoriville, jolloin käyttöön tuli varanäkymä. Viimeinen sarake siirtyi erilliselle sivulle. Varoitusikkunan kuittaus voi sisältyä muodostusaikaan. Muiden mallien ja 32-bittisen Officen käytännön testaus on kesken.
+
+---
+
+## Aiempi muutosloki
+
 **Tiedostot:** `Module1.bas`, `Module2.bas`, `Module3.bas`  
 **Päivämäärä:** 2026-03-06  
 **Tekijä:** GitHub Copilot (Senior System Architect – 64-bit Migration Agent)  
