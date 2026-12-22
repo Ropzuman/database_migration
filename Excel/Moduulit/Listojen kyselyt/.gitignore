@@ -1,0 +1,10 @@
+/vba-import/
+__pycache__/
+*.log
+*.xlsx
+*.xlsm
+*.accdb
+*.mdb
+Testi-*.zip
+Tarkistus-*.json
+Vertailu-*.json
